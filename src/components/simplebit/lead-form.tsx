@@ -46,10 +46,16 @@ export function LeadForm() {
     if (step < 2) return setStep(step + 1);
     if (!parsed.success) return;
     setStatus("busy");
+    // Opened during the click so popup blockers allow it.
+    const tab = whatsappReady ? window.open("", "_blank") : null;
+    if (tab) tab.opener = null;
     try {
       const r = await submit({ data: parsed.data });
       setStatus(r.ok ? "done" : "failed");
+      if (r.ok) tab?.location.replace(wa);
+      else tab?.close();
     } catch {
+      tab?.close();
       setStatus("failed");
     }
   }
@@ -73,6 +79,7 @@ export function LeadForm() {
         <p className="mt-3 text-muted-foreground">
           Our Dubai payments team will review your requirements.
         </p>
+        <p className="mt-3 text-sm">If WhatsApp opened, press send to start the chat.</p>
         {waLink}
       </div>
     );
