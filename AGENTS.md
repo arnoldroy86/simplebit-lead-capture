@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Simplebit structure
+
+- Keep the marketing experience in `src/routes/index.tsx` as one scrolling page; reusable visual and form pieces live in `src/components/simplebit/` so the single-page scope stays clear.
+- Lead submissions go through `src/lib/lead-submissions.functions.ts` into private `public.lead_submissions` storage; never add anonymous read, update or delete access to visitor enquiries.
