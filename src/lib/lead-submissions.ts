@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const WHATSAPP_NUMBER = "YOUR_WHATSAPP_NUMBER";
+export const WHATSAPP_NUMBER = "971567553472";
 export const whatsappReady = /^\d{8,15}$/.test(WHATSAPP_NUMBER);
 
 const l = (s: string) => s.split("|");
