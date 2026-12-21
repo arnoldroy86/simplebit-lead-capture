@@ -1,34 +1,28 @@
 import { describe, expect, it } from "vitest";
 
-import { leadSubmissionSchema } from "@/lib/lead-submissions";
+import { fields, leadSubmissionSchema, leadText } from "@/lib/lead-submissions";
 
-const validSubmission = {
-  name: "  Alex Morgan  ",
-  email: "alex@example.com",
-  company: "  Nara Studio  ",
-  businessType: "ecommerce",
-  monthlyVolume: "50k-250k",
-  trap: "",
+const valid = {
+  ...Object.fromEntries(
+    fields.map((f) => [f.key, f.multi ? [f.options![0]] : (f.options?.[0] ?? "Sample")]),
+  ),
+  email: "a@example.com",
+  phone: "+971 50 123 4567",
+  rate: "",
+  consent: true,
+  id: "11111111-1111-4111-8111-111111111111",
 };
 
-describe("lead submission validation", () => {
-  it("accepts a complete enquiry and trims contact details", () => {
-    const result = leadSubmissionSchema.parse(validSubmission);
-
-    expect(result.name).toBe("Alex Morgan");
-    expect(result.company).toBe("Nara Studio");
+describe("lead validation", () => {
+  it("accepts a complete enquiry", () => {
+    expect(leadSubmissionSchema.safeParse(valid).success).toBe(true);
   });
-
-  it("rejects an invalid email address", () => {
-    expect(leadSubmissionSchema.safeParse({ ...validSubmission, email: "not-an-email" }).success).toBe(false);
+  it("rejects missing consent and bad phone", () => {
+    expect(leadSubmissionSchema.safeParse({ ...valid, consent: false }).success).toBe(false);
+    expect(leadSubmissionSchema.safeParse({ ...valid, phone: "+971 " }).success).toBe(false);
   });
-
-  it("rejects an unsupported payment volume", () => {
-    expect(leadSubmissionSchema.safeParse({ ...validSubmission, monthlyVolume: "unlimited" }).success).toBe(false);
-  });
-
-  it("enforces input length limits", () => {
-    expect(leadSubmissionSchema.safeParse({ ...validSubmission, name: "a".repeat(101) }).success).toBe(false);
-    expect(leadSubmissionSchema.safeParse({ ...validSubmission, company: "a".repeat(121) }).success).toBe(false);
+  it("puts every field in the WhatsApp message", () => {
+    const text = leadText(valid);
+    for (const f of fields) expect(text).toContain(f.label);
   });
 });

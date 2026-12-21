@@ -1,235 +1,205 @@
-import { useMutation } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-import { ArrowRight, Check, LoaderCircle, LockKeyhole } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useServerFn } from "@tanstack/react-start";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { submitLeadSubmission } from "@/lib/lead-submissions.functions";
 import {
-  businessTypeOptions,
+  fields,
   leadSubmissionSchema,
-  monthlyVolumeOptions,
-  type LeadSubmissionInput,
+  leadText,
+  WHATSAPP_NUMBER,
+  whatsappReady,
+  type LeadValues,
 } from "@/lib/lead-submissions";
+import { submitLeadSubmission } from "@/lib/lead-submissions.functions";
 
-const emptyForm = {
-  name: "",
-  email: "",
-  company: "",
-  businessType: "",
-  monthlyVolume: "",
+const start = (): LeadValues => ({
+  ...Object.fromEntries(fields.map((f) => [f.key, f.multi ? [] : ""])),
+  phone: "+971 ",
+  consent: false,
   trap: "",
-};
-
-type LeadFormState = typeof emptyForm;
-type FormErrors = Partial<Record<keyof LeadSubmissionInput, string>>;
-
-function FieldError({ id, message }: { id: string; message: string | undefined }) {
-  if (!message) return null;
-  return <p id={id} className="mt-1.5 text-xs font-medium text-destructive">{message}</p>;
-}
+});
+const box = "mt-1 w-full rounded-lg border bg-background px-3 py-3 text-base";
+const btn = "min-h-12 rounded-lg px-5 font-bold";
 
 export function LeadForm() {
-  const [form, setForm] = useState<LeadFormState>(emptyForm);
-  const [errors, setErrors] = useState<FormErrors>({});
-  const [formError, setFormError] = useState("");
-  const [submittedName, setSubmittedName] = useState("");
+  const [v, setV] = useState(start);
+  const [id, setId] = useState("");
+  const [step, setStep] = useState(0);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [status, setStatus] = useState<"idle" | "busy" | "failed" | "done">("idle");
   const submit = useServerFn(submitLeadSubmission);
-  const mutation = useMutation({ mutationFn: submit });
+  const set = (k: string, x: string | string[] | boolean) => setV((c) => ({ ...c, [k]: x }));
 
-  function updateField<K extends keyof LeadFormState>(field: K, value: LeadFormState[K]) {
-    setForm((current) => ({ ...current, [field]: value }));
-    setErrors((current) => ({ ...current, [field]: undefined }));
-    setFormError("");
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (mutation.isPending) return;
-
-    const parsed = leadSubmissionSchema.safeParse(form);
-    if (!parsed.success) {
-      const nextErrors: FormErrors = {};
-      for (const issue of parsed.error.issues) {
-        const field = issue.path[0] as keyof LeadSubmissionInput | undefined;
-        if (field && !nextErrors[field]) nextErrors[field] = issue.message;
-      }
-      setErrors(nextErrors);
-      return;
+  async function next(e: FormEvent) {
+    e.preventDefault();
+    if (status === "busy") return;
+    const key = id || crypto.randomUUID();
+    setId(key);
+    const parsed = leadSubmissionSchema.safeParse({ ...v, id: key });
+    const found: Record<string, string> = {};
+    for (const i of parsed.success ? [] : parsed.error.issues) {
+      const k = String(i.path[0]);
+      if (k === "consent" ? step === 2 : fields.some((f) => f.key === k && f.step === step))
+        found[k] ??= i.message;
     }
-
-    setErrors({});
-    setFormError("");
-    mutation.mutate(
-      { data: parsed.data },
-      {
-        onSuccess: (result) => {
-          if (!result.ok) {
-            setFormError("We couldn’t send your enquiry. Please try again in a moment.");
-            return;
-          }
-          setSubmittedName(parsed.data.name.split(" ")[0] ?? parsed.data.name);
-        },
-        onError: () => setFormError("We couldn’t send your enquiry. Please check your details and try again."),
-      },
-    );
+    setErrors(found);
+    if (Object.keys(found).length) return;
+    if (step < 2) return setStep(step + 1);
+    if (!parsed.success) return;
+    setStatus("busy");
+    try {
+      const r = await submit({ data: parsed.data });
+      setStatus(r.ok ? "done" : "failed");
+    } catch {
+      setStatus("failed");
+    }
   }
 
-  function resetForm() {
-    setForm(emptyForm);
-    setSubmittedName("");
-    setErrors({});
-    setFormError("");
-    mutation.reset();
-  }
+  const wa = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(leadText(v))}`;
+  const waLink = whatsappReady && (
+    <a
+      href={wa}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`${btn} mt-4 flex items-center justify-center border`}
+    >
+      Send details on WhatsApp
+    </a>
+  );
 
-  if (submittedName) {
+  if (status === "done")
     return (
-      <div className="flex min-h-[590px] flex-col items-center justify-center px-6 text-center" role="status" aria-live="polite">
-        <div className="mb-6 flex size-20 items-center justify-center rounded-full bg-primary text-primary-foreground">
-          <Check className="size-9" strokeWidth={2.5} />
-        </div>
-        <p className="mb-3 font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">Enquiry received</p>
-        <h2 className="text-3xl font-extrabold tracking-[-0.045em]">Thanks, {submittedName}.</h2>
-        <p className="mt-4 max-w-xs text-base leading-7 text-muted-foreground">
-          Your details are with the Simplebit team. We’ll take it from here.
+      <div role="status" className="p-8 text-center">
+        <h3 className="text-3xl font-extrabold">Enquiry received</h3>
+        <p className="mt-3 text-muted-foreground">
+          Our Dubai payments team will review your requirements.
         </p>
-        <Button type="button" variant="outline" onClick={resetForm} className="mt-8 h-11 rounded-full px-6">
-          Send another enquiry
-        </Button>
+        {waLink}
       </div>
     );
-  }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="px-6 pb-6 pt-7 sm:px-8 sm:pb-8">
-      <div className="mb-6">
-        <p className="mb-2 font-mono text-[0.68rem] font-medium uppercase tracking-[0.18em] text-muted-foreground">Start a conversation</p>
-        <h2 className="text-[1.75rem] font-extrabold leading-tight tracking-[-0.045em]">Let’s make payments simple.</h2>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">Tell us a little about your business.</p>
-      </div>
-
-      <div className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <Label htmlFor="lead-name" className="mb-2 block text-xs font-semibold">Your name</Label>
-            <Input
-              id="lead-name"
-              name="name"
-              autoComplete="name"
-              placeholder="Alex Morgan"
-              value={form.name}
-              onChange={(event) => updateField("name", event.target.value)}
-              aria-invalid={Boolean(errors.name)}
-              aria-describedby={errors.name ? "lead-name-error" : undefined}
-              maxLength={100}
-              className="h-11 rounded-xl bg-background px-3.5"
-            />
-            <FieldError id="lead-name-error" message={errors.name} />
-          </div>
-          <div>
-            <Label htmlFor="lead-company" className="mb-2 block text-xs font-semibold">Company</Label>
-            <Input
-              id="lead-company"
-              name="company"
-              autoComplete="organization"
-              placeholder="Your company"
-              value={form.company}
-              onChange={(event) => updateField("company", event.target.value)}
-              aria-invalid={Boolean(errors.company)}
-              aria-describedby={errors.company ? "lead-company-error" : undefined}
-              maxLength={120}
-              className="h-11 rounded-xl bg-background px-3.5"
-            />
-            <FieldError id="lead-company-error" message={errors.company} />
-          </div>
-        </div>
-
-        <div>
-          <Label htmlFor="lead-email" className="mb-2 block text-xs font-semibold">Work email</Label>
-          <Input
-            id="lead-email"
-            name="email"
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            placeholder="you@company.com"
-            value={form.email}
-            onChange={(event) => updateField("email", event.target.value)}
-            aria-invalid={Boolean(errors.email)}
-            aria-describedby={errors.email ? "lead-email-error" : undefined}
-            maxLength={255}
-            className="h-11 rounded-xl bg-background px-3.5"
-          />
-          <FieldError id="lead-email-error" message={errors.email} />
-        </div>
-
-        <div>
-          <Label htmlFor="lead-business-type" className="mb-2 block text-xs font-semibold">What kind of business do you run?</Label>
-          <Select value={form.businessType} onValueChange={(value) => updateField("businessType", value)}>
-            <SelectTrigger
-              id="lead-business-type"
-              aria-invalid={Boolean(errors.businessType)}
-              aria-describedby={errors.businessType ? "lead-business-type-error" : undefined}
-              className="h-11 rounded-xl bg-background px-3.5"
-            >
-              <SelectValue placeholder="Select your business type" />
-            </SelectTrigger>
-            <SelectContent className="rounded-xl">
-              {businessTypeOptions.map((option) => (
-                <SelectItem key={option.value} value={option.value} className="py-2.5">{option.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldError id="lead-business-type-error" message={errors.businessType} />
-        </div>
-
-        <div>
-          <Label htmlFor="lead-volume" className="mb-2 block text-xs font-semibold">Expected monthly payment volume</Label>
-          <Select value={form.monthlyVolume} onValueChange={(value) => updateField("monthlyVolume", value)}>
-            <SelectTrigger
-              id="lead-volume"
-              aria-invalid={Boolean(errors.monthlyVolume)}
-              aria-describedby={errors.monthlyVolume ? "lead-volume-error" : undefined}
-              className="h-11 rounded-xl bg-background px-3.5"
-            >
-              <SelectValue placeholder="Select a range" />
-            </SelectTrigger>
-            <SelectContent className="rounded-xl">
-              {monthlyVolumeOptions.map((option) => (
-                <SelectItem key={option.value} value={option.value} className="py-2.5">{option.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldError id="lead-volume-error" message={errors.monthlyVolume} />
-        </div>
-
-        <div className="absolute -left-[10000px] top-auto size-px overflow-hidden" aria-hidden="true">
-          <Label htmlFor="lead-trap">Leave this field empty</Label>
-          <Input
-            id="lead-trap"
-            name="trap"
-            tabIndex={-1}
-            autoComplete="off"
-            value={form.trap}
-            onChange={(event) => updateField("trap", event.target.value)}
-          />
-        </div>
-      </div>
-
-      {formError ? <p className="mt-4 rounded-xl bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive" role="alert">{formError}</p> : null}
-
-      <Button type="submit" disabled={mutation.isPending} className="mt-6 h-12 w-full rounded-xl text-sm font-bold shadow-none">
-        {mutation.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowRight />}
-        {mutation.isPending ? "Sending your enquiry…" : "Send my enquiry"}
-      </Button>
-      <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-[0.7rem] leading-5 text-muted-foreground">
-        <LockKeyhole className="size-3.5" />
-        Your details stay private. No commitment required.
+    <form onSubmit={next} noValidate className="p-5 sm:p-8">
+      <p className="text-sm font-bold">
+        Step {step + 1} of 3:{" "}
+        {["About your business", "Payment requirements", "Contact details"][step]}
       </p>
+      <progress value={step + 1} max={3} className="mt-2 h-2 w-full accent-primary" />
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        {fields
+          .filter((f) => f.step === step)
+          .map((f) => {
+            const common = {
+              id: f.key,
+              value: String(v[f.key]),
+              className: box,
+              "aria-invalid": !!errors[f.key],
+            };
+            return (
+              <div key={f.key} className={f.multi || f.type === "area" ? "sm:col-span-2" : ""}>
+                {f.multi ? (
+                  <fieldset>
+                    <legend className="text-sm font-semibold">{f.label}</legend>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {f.options!.map((o) => {
+                        const list = v[f.key] as string[];
+                        return (
+                          <label
+                            key={o}
+                            className="flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={list.includes(o)}
+                              onChange={() =>
+                                set(
+                                  f.key,
+                                  list.includes(o) ? list.filter((x) => x !== o) : [...list, o],
+                                )
+                              }
+                            />
+                            {o}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                ) : (
+                  <>
+                    <label htmlFor={f.key} className="text-sm font-semibold">
+                      {f.label}
+                      {f.optional && " (optional)"}
+                    </label>
+                    {f.options ? (
+                      <select {...common} onChange={(e) => set(f.key, e.target.value)}>
+                        <option value="">Select</option>
+                        {f.options.map((o) => (
+                          <option key={o}>{o}</option>
+                        ))}
+                      </select>
+                    ) : f.type === "area" ? (
+                      <textarea {...common} rows={3} onChange={(e) => set(f.key, e.target.value)} />
+                    ) : (
+                      <input
+                        {...common}
+                        type={f.type === "email" || f.type === "tel" ? f.type : "text"}
+                        inputMode={f.type === "decimal" || f.type === "url" ? f.type : undefined}
+                        onChange={(e) => set(f.key, e.target.value)}
+                      />
+                    )}
+                  </>
+                )}
+                {errors[f.key] && (
+                  <p role="alert" className="mt-1 text-sm text-destructive">
+                    {errors[f.key]}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+      </div>
+      {step === 2 && (
+        <label className="mt-4 flex gap-3 text-sm">
+          <input
+            type="checkbox"
+            checked={v["consent"] === true}
+            onChange={(e) => set("consent", e.target.checked)}
+          />
+          I agree to be contacted by SimpleBit regarding my payment requirements and understand that
+          my information will be handled in accordance with the applicable privacy policy.
+        </label>
+      )}
+      {errors["consent"] && (
+        <p role="alert" className="text-sm text-destructive">
+          {errors["consent"]}
+        </p>
+      )}
+      <input
+        name="trap"
+        tabIndex={-1}
+        autoComplete="off"
+        aria-hidden="true"
+        className="absolute -left-[9999px]"
+        value={String(v["trap"])}
+        onChange={(e) => set("trap", e.target.value)}
+      />
+      {status === "failed" && (
+        <div role="alert" className="mt-4 text-sm text-destructive">
+          We could not record your enquiry. Please try again.{waLink}
+        </div>
+      )}
+      <div className="mt-6 flex gap-3">
+        {step > 0 && (
+          <button type="button" onClick={() => setStep(step - 1)} className={`${btn} border`}>
+            Back
+          </button>
+        )}
+        <button
+          disabled={status === "busy"}
+          className={`${btn} flex-1 bg-primary text-primary-foreground`}
+        >
+          {step < 2 ? "Continue" : status === "busy" ? "Sending…" : "Get My Custom Payment Offer"}
+        </button>
+      </div>
     </form>
   );
 }
